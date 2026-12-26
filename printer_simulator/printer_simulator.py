@@ -51,17 +51,28 @@ extruder = Extruder(
     heater_pin="chip4_gpio3",
     sensor_pin="analog1",
 )
+extruder1 = Extruder(
+    name="extruder1",
+    step_pin="chip5_gpio0",
+    dir_pin="chip5_gpio1",
+    enable_pin="chip5_gpio2",
+    heater_pin="chip5_gpio3",
+    sensor_pin="analog2",
+)
 io_pins: list[PinHandler] = [
     InputPin(name="filament_sensor", pin="chip6_gpio3", initial_value=1),
     OutputPin(name="fan", pin="chip6_gpio0"),
     OutputPin(name="heater_fan", pin="chip6_gpio1"),
     OutputPin(name="controller_fan", pin="chip6_gpio2"),
     OutputPin(name="output_pin", pin="chip6_gpio4"),
+    # "Generic 3950" thermistor (100k) with Klipper's default 4.7k pullup at 25 °C:
+    # 4095 * 100 / (100 + 4.7)
+    InputPin(name="temp_sensor", pin="analog3", initial_value=3911),
 ]
 
 if __name__ == "__main__":
     fake_server = FakeHardwareServer(
-        hardware_components=axis + [heatbed, extruder] + io_pins,
+        hardware_components=axis + [heatbed, extruder, extruder1] + io_pins,
         state_file_path=STATE_FILE_PATH,
     )
     fake_server.run()
