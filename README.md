@@ -46,6 +46,13 @@ yourself. It's possible to change the Klipper Repo URL with this method.
 
 Alternatively you can execute `docker compose -f docker-compose.build.yml -f
 docker-compose.yml up -d --build`
+
+#### Klipper versions older than v0.14.0
+The build patches the Linux MCU to tolerate short host delays (see
+`config/klipper-stall-tolerance.patch`). The patch needs Klipper v0.14.0 or newer.
+For older versions, set `KLIPPER_STALL_TOLERANCE: "false"` under `args` in your
+`docker-compose.override.yml`.
+
 ---
 
 ## Choosing the MCU (MCU_TYPE)
