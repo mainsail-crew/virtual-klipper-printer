@@ -1,10 +1,13 @@
 import os
+import select
 import socket
 import threading
-import time
 
 from .pin_handler import PinHandler
 from .state_io import STATE_FILE_PATH, atomic_write_json, build_printer_state
+
+# How often subscribed values are checked for changes while no pin is written (temperatures)
+PUSH_INTERVAL = 0.05
 
 
 class FakeHardwareServer:
@@ -13,7 +16,7 @@ class FakeHardwareServer:
         hardware_components: list[PinHandler],
         socket_path: str = "/tmp/printer_hook.sock",
         state_file_path: str = STATE_FILE_PATH,
-        min_state_write_interval: float = 0.2,
+        state_write_interval: float = 0.2,
     ):
         self.hardware_components = hardware_components
         self.read_mapping: dict[str, PinHandler] = {}
@@ -34,18 +37,20 @@ class FakeHardwareServer:
         self.socket_path = socket_path
         self.lock = threading.Lock()
         self.state_file_path = state_file_path
-        self.min_state_write_interval = min_state_write_interval
-        self._last_state_write_monotonic = 0.0
+        self.state_write_interval = state_write_interval
+        self._unknown_keys: set[str] = set()
 
-    def _dump_state(self, force: bool = False) -> None:
-        current = time.monotonic()
-        if (
-            not force
-            and (current - self._last_state_write_monotonic) < self.min_state_write_interval
-        ):
-            return
-        atomic_write_json(self.state_file_path, build_printer_state(self.hardware_components))
-        self._last_state_write_monotonic = current
+    def _write_state(self) -> None:
+        with self.lock:
+            state = build_printer_state(self.hardware_components)
+        # Without the lock: a slow disk must not delay pin updates
+        atomic_write_json(self.state_file_path, state)
+
+    def _report_unknown(self, key: str) -> None:
+        """Log a key without a simulated component once, steps or PWM would flood the log."""
+        if key not in self._unknown_keys:
+            self._unknown_keys.add(key)
+            print(f"[server] no simulated component for {key}: reads return 0, writes are ignored")
 
     def set(self, key: str, value: int) -> None:
         """Set the value of a writable hardware pin.
@@ -57,20 +62,44 @@ class FakeHardwareServer:
         with self.lock:
             if key in self.write_mapping:
                 self.write_mapping[key].set(key, value)
-                self._dump_state()
             else:
-                print(f"[server] set unknown key: {key}={value}")
+                self._report_unknown(key)
 
     def get(self, key: str) -> int:
         with self.lock:
             if key in self.read_mapping:
-                value = self.read_mapping[key].get(key)
-                self._dump_state()
-                return value
-            print(f"[server] get unknown key: {key}")
+                return self.read_mapping[key].get(key)
+            self._report_unknown(key)
             return 0
 
-    def _handle_client(self, conn):
+    def _push_changes(self, conn: socket.socket, subscribed: dict[str, int]) -> None:
+        for key, last in subscribed.items():
+            value = self.get(key)
+            if value != last:
+                subscribed[key] = value
+                conn.sendall(f"VAL {key} {value}\n".encode())
+
+    def _handle_command(
+        self, conn: socket.socket, parts: list[str], subscribed: dict[str, int]
+    ) -> None:
+        if parts[0] == "GET" and len(parts) == 2:
+            conn.sendall(f"{self.get(parts[1])}\n".encode())
+        elif parts[0] == "SUB" and len(parts) == 2:
+            key = parts[1]
+            value = self.get(key)
+            # The hook waits for an answer, but the value of an unknown key never changes
+            if key in self.read_mapping:
+                subscribed[key] = value
+            conn.sendall(f"VAL {key} {value}\n".encode())
+        elif parts[0] in ("SET", "SETQ") and len(parts) == 3:
+            self.set(parts[1], int(parts[2]))
+            if parts[0] == "SET":
+                conn.sendall(b"OK\n")
+            self._push_changes(conn, subscribed)
+        else:
+            conn.sendall(b"ERR malformed command\n")
+
+    def _handle_client(self, conn: socket.socket) -> None:
         """Serve one connection; the hook keeps it open and sends one command per line.
 
         GET answers with the value, SET with OK, SETQ (quiet set, used for step pulses) not at all.
@@ -79,66 +108,44 @@ class FakeHardwareServer:
         such as temperatures). The hook answers reads from these pushed values without waiting.
         """
         subscribed: dict[str, int] = {}
-        send_lock = threading.Lock()
-        alive = threading.Event()
-        alive.set()
-
-        def push_changes() -> None:
-            for key, last in list(subscribed.items()):
-                value = self.get(key)
-                if value != last:
-                    subscribed[key] = value
-                    with send_lock:
-                        conn.sendall(f"VAL {key} {value}\n".encode())
-
-        def periodic() -> None:
-            while alive.is_set():
-                time.sleep(0.05)
-                try:
-                    push_changes()
-                except OSError:
-                    return
-
-        threading.Thread(target=periodic, daemon=True).start()
-        try:
-            with conn, conn.makefile("rb") as lines:
-                for raw in lines:
-                    parts = raw.decode().split()
-                    if not parts:
+        pending = b""
+        # Any error closes the connection, so the hook notices it and stops the MCU instead
+        # of using outdated values. Everything but a lost connection is a bug and gets a traceback.
+        with conn:
+            try:
+                while True:
+                    readable, _, _ = select.select([conn], [], [], PUSH_INTERVAL)
+                    if not readable:
+                        self._push_changes(conn, subscribed)
                         continue
-                    if parts[0] == "GET" and len(parts) == 2:
-                        with send_lock:
-                            conn.sendall(f"{self.get(parts[1])}\n".encode())
-                    elif parts[0] == "SUB" and len(parts) == 2:
-                        value = self.get(parts[1])
-                        subscribed[parts[1]] = value
-                        with send_lock:
-                            conn.sendall(f"VAL {parts[1]} {value}\n".encode())
-                    elif parts[0] in ("SET", "SETQ") and len(parts) == 3:
-                        self.set(parts[1], int(parts[2]))
-                        if parts[0] == "SET":
-                            with send_lock:
-                                conn.sendall(b"OK\n")
-                        if subscribed:
-                            push_changes()
-                    else:
-                        with send_lock:
-                            conn.sendall(b"ERR malformed command\n")
-        except Exception as e:
-            print(f"[server] error: {e}")
-        finally:
-            alive.clear()
+                    chunk = conn.recv(65536)
+                    if not chunk:
+                        return
+                    *lines, pending = (pending + chunk).split(b"\n")
+                    for line in lines:
+                        parts = line.decode().split()
+                        if parts:
+                            self._handle_command(conn, parts, subscribed)
+            except ConnectionError as e:
+                # The MCU was stopped or restarted while a value was sent
+                print(f"[server] connection lost: {e}")
 
-    def run(self):
+    def run(self) -> None:
         if os.path.exists(self.socket_path):
             os.remove(self.socket_path)
 
-        self._dump_state(force=True)
+        self._write_state()
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         server.bind(self.socket_path)
         server.listen(5)
         print(f"[server] listening on {self.socket_path}")
 
+        # Accept connections and write the state file in the main thread: if one of them fails,
+        # the process exits with the error and supervisor restarts it.
         while True:
-            conn, _ = server.accept()
-            threading.Thread(target=self._handle_client, args=(conn,), daemon=True).start()
+            readable, _, _ = select.select([server], [], [], self.state_write_interval)
+            if readable:
+                conn, _ = server.accept()
+                threading.Thread(target=self._handle_client, args=(conn,), daemon=True).start()
+            else:
+                self._write_state()
