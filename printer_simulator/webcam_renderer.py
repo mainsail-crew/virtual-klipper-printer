@@ -7,6 +7,8 @@ from printer_hardware.state_io import STATE_FILE_PATH, read_state
 IMAGE_SIZE = (512, 512)
 RENDER_INTERVAL = 1.0
 OUTPUT_PATH = "/home/printer/mjpg_streamer_images/image0.jpg"
+# Outside the folder mjpg_streamer serves, but on the same filesystem for an atomic replace
+TEMP_PATH = "/home/printer/.webcam_renderer.jpg"
 
 
 def create_axis_state(axis_key: str, axis_data: dict) -> Axis:
@@ -52,7 +54,9 @@ if __name__ == "__main__":
         time.sleep(1.0)
 
     x_axis, y_axis, z_axis = loaded_axes
-    renderer = PrinterRenderer(IMAGE_SIZE[0], IMAGE_SIZE[1], OUTPUT_PATH, x_axis, y_axis, z_axis)
+    renderer = PrinterRenderer(
+        IMAGE_SIZE[0], IMAGE_SIZE[1], OUTPUT_PATH, TEMP_PATH, x_axis, y_axis, z_axis
+    )
     renderer.render()
     while True:
         loaded_axes = load_data(STATE_FILE_PATH)

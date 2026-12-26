@@ -84,4 +84,4 @@ read as 0 on the Linux MCU, and writes to them are ignored:
 ## Notes
 
 - Prefixes like `^` and `!` in Klipper config affect pullups/inversion on Klipper side, but the simulator key itself is still based on the raw pin identity.
-- The state dump (`printer_state.json`) is produced by `FakeHardwareServer` from all registered pin handlers.
+- The state dump (`/tmp/printer_state.json`) is produced by `FakeHardwareServer` from all registered pin handlers.
