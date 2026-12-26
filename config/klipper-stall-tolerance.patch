@@ -1,8 +1,43 @@
+Let the Linux MCU recover from host stalls: up to 500 ms during a move, up to 2 s otherwise.
+
+stepper.c: raise the "Stepper too far in past" limit from 1 ms to 500 ms.
+timer.c: raise the "Rescheduled timer in the past" limit from 100 ms to 2 s.
+timer.c: carry all whole seconds in timespec_from_time(). The original carries at most one
+second, so timer_settime() can fail with EINVAL after a stall of more than 1 s. Klipper does
+not check for that, and the MCU stops running timers without reporting an error.
+
+Needs Klipper v0.14.0 or newer (upstream commit efabe633).
+
 diff --git a/src/linux/timer.c b/src/linux/timer.c
-index 8eda62a..7a1a288 100644
+index 8eda62a54..a8234b93e 100644
 --- a/src/linux/timer.c
 +++ b/src/linux/timer.c
-@@ -150,7 +150,7 @@ timer_dispatch(void)
+@@ -47,17 +47,14 @@ static inline struct timespec
+ timespec_from_time(uint32_t time)
+ {
+     int32_t counter_diff = time - TimerInfo.next_wake_counter;
++    int64_t ns = (TimerInfo.next_wake.tv_nsec
++                  + (int64_t)counter_diff * NSECS_PER_TICK);
+     struct timespec ts;
+-    ts.tv_sec = TimerInfo.next_wake.tv_sec;
+-    ts.tv_nsec = TimerInfo.next_wake.tv_nsec + counter_diff * NSECS_PER_TICK;
+-    if ((unsigned long)ts.tv_nsec >= NSECS) {
+-        if (ts.tv_nsec < 0) {
+-            ts.tv_sec--;
+-            ts.tv_nsec += NSECS;
+-        } else {
+-            ts.tv_sec++;
+-            ts.tv_nsec -= NSECS;
+-        }
++    ts.tv_sec = TimerInfo.next_wake.tv_sec + ns / NSECS;
++    ts.tv_nsec = ns % NSECS;
++    if (ts.tv_nsec < 0) {
++        ts.tv_sec--;
++        ts.tv_nsec += NSECS;
+     }
+     return ts;
+ }
+@@ -150,7 +147,7 @@ timer_dispatch(void)
  
          if (unlikely(!repeat_count)) {
              // Check if there are too many repeat timers
@@ -12,7 +47,7 @@ index 8eda62a..7a1a288 100644
              if (sched_check_set_tasks_busy())
                  return;
 diff --git a/src/stepper.c b/src/stepper.c
-index 948605d..52d8dcd 100644
+index 948605d87..52d8dcd91 100644
 --- a/src/stepper.c
 +++ b/src/stepper.c
 @@ -104,7 +104,7 @@ stepper_load_next(struct stepper *s)
