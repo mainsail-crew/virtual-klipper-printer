@@ -47,39 +47,11 @@ yourself. It's possible to change the Klipper Repo URL with this method.
 Alternatively you can execute `docker compose -f docker-compose.build.yml -f
 docker-compose.yml up -d --build`
 
-#### Building with an older Klipper version (KLIPPER_STALL_TOLERANCE)
-The build patches the Linux MCU so that it keeps running when the host delays it
-for a short time (see `config/klipper-stall-tolerance.patch`). The patch needs
-source code based on Klipper v0.14.0 or newer. If it does not apply to your
-repository, the build stops with an error.
-
-To build an older version, turn the patch off with the build argument
-`KLIPPER_STALL_TOLERANCE`, for example in an `.env` file next to
-`docker-compose.yml`:
-
-```
-KLIPPER_STALL_TOLERANCE=false
-```
-
-If you created your `docker-compose.override.yml` before this option existed, the
-setting has no effect. Copy `docker-compose.build.yml` again, or add this line
-under `args`:
-
-```
-KLIPPER_STALL_TOLERANCE: ${KLIPPER_STALL_TOLERANCE:-true}
-```
-
-Without the patch, the Linux MCU can shut down with "Stepper too far in past"
-when the host is busy. With the patch, it recovers from these delays:
-
-| Printer state | Longest delay |
-|---|---|
-| Homing | less than 100 ms |
-| Other moves | about 200 ms |
-| Heater on | about 300 ms |
-| Idle, heaters off | almost 2 s |
-
-Longer delays can still cause a shutdown, usually with "Timer too close".
+#### Klipper versions older than v0.14.0
+The build patches the Linux MCU to tolerate short host delays (see
+`config/klipper-stall-tolerance.patch`). The patch needs Klipper v0.14.0 or newer.
+For older versions, set `KLIPPER_STALL_TOLERANCE: "false"` under `args` in your
+`docker-compose.override.yml`.
 
 ---
 
