@@ -46,6 +46,24 @@ yourself. It's possible to change the Klipper Repo URL with this method.
 
 Alternatively you can execute `docker compose -f docker-compose.build.yml -f
 docker-compose.yml up -d --build`
+
+#### Building with an older Klipper version (KLIPPER_STALL_TOLERANCE)
+The build patches the Linux MCU so that it keeps running when the host delays it
+(see `config/klipper-stall-tolerance.patch`). The patch needs source code based on
+Klipper v0.14.0 or newer. If it does not apply to your repository, the build stops
+with an error.
+
+To build an older version, turn the patch off with the build argument
+`KLIPPER_STALL_TOLERANCE`, for example in an `.env` file next to
+`docker-compose.yml`:
+
+```
+KLIPPER_STALL_TOLERANCE=false
+```
+
+Without the patch, the Linux MCU can shut down with "Stepper too far in past"
+when the host is busy.
+
 ---
 
 ## Choosing the MCU (MCU_TYPE)

@@ -38,15 +38,21 @@ COPY config/linux.config /home/printer/klipper/.config
 # held up for tens of milliseconds. The stock Linux MCU shuts down with "Stepper too far in
 # past" after a 1 ms delay; the patch widens the timing checks, see config/klipper-stall-tolerance.patch.
 # It is only applied for the Linux MCU and reverted before the AVR build.
+# KLIPPER_STALL_TOLERANCE=false builds the stock Linux MCU, for Klipper versions older than v0.14.0.
+ARG KLIPPER_STALL_TOLERANCE=true
 COPY config/klipper-stall-tolerance.patch /home/printer/klipper/
 RUN cd /home/printer/klipper \
-    && git apply klipper-stall-tolerance.patch \
+    && case "${KLIPPER_STALL_TOLERANCE}" in \
+        true) git apply klipper-stall-tolerance.patch ;; \
+        false) ;; \
+        *) echo "Unknown KLIPPER_STALL_TOLERANCE '${KLIPPER_STALL_TOLERANCE}', use 'true' or 'false'" >&2; exit 1 ;; \
+    esac \
     && make olddefconfig \
     && make \
     && mkdir -p /home/printer/klipper_out \
     && cp out/klipper.elf /home/printer/klipper_out \
     && cp out/klipper.dict /home/printer/klipper_out \
-    && git apply -R klipper-stall-tolerance.patch \
+    && git checkout -- src \
     && rm -f .config klipper-stall-tolerance.patch \
     && make clean
 
