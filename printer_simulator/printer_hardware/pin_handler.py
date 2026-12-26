@@ -25,6 +25,9 @@ class PinHandler(ABC):
     def get(self, key: str) -> int:
         raise NotImplementedError
 
+    def mcu_disconnected(self) -> None:  # noqa: B027 (optional, most components have no heater)
+        """Called when the MCU is gone. Components with a heater have to turn it off."""
+
     @abstractmethod
     def state(self) -> dict[str, Any]:
         raise NotImplementedError

@@ -1,3 +1,4 @@
+import math
 import time
 
 
@@ -32,6 +33,9 @@ class ThermalMass:
     Heat input:    dT = (P * dt) / (m * c)
     Cooling:       Newton's law of cooling
                     dT = -k * (T - T_ambient) * dt
+
+    Both together approach an equilibrium temperature exponentially. The exact solution is
+    used, so the result does not depend on how often the temperature is updated.
     """
 
     SPECIFIC_HEAT_WATER = 4182  # J / (kg * K)
@@ -58,18 +62,16 @@ class ThermalMass:
         self._time = current_time
         heat_capacity = self._mass_kg * self.SPECIFIC_HEAT_WATER
 
-        # Heat input from heater
+        equilibrium = self._ambient_temp
         if self._is_active:
-            self._temperature += (self._heating_power_watts * dt) / heat_capacity
+            equilibrium += self._heating_power_watts / (heat_capacity * self._cooling_coefficient)
 
-        # Cooling according to Newton's law of cooling
-        self._temperature -= (
-            self._cooling_coefficient * (self._temperature - self._ambient_temp) * dt
-        )
+        decay = math.exp(-self._cooling_coefficient * dt)
+        self._temperature = equilibrium + (self._temperature - equilibrium) * decay
 
     def set_heater(self, on: bool) -> None:
+        self.__update_temperature()  # the time until now still counts for the old heater state
         self._is_active = on
-        self.__update_temperature()
 
     def get(self) -> float:
         self.__update_temperature()

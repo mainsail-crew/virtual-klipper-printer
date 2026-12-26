@@ -109,6 +109,7 @@ class FakeHardwareServer:
         """
         subscribed: dict[str, int] = {}
         pending = b""
+        is_mcu = False  # only the hook sends SETQ, other clients may connect for debugging
         # Any error closes the connection, so the hook notices it and stops the MCU instead
         # of using outdated values. Everything but a lost connection is a bug and gets a traceback.
         with conn:
@@ -125,10 +126,17 @@ class FakeHardwareServer:
                     for line in lines:
                         parts = line.decode().split()
                         if parts:
+                            is_mcu = is_mcu or parts[0] == "SETQ"
                             self._handle_command(conn, parts, subscribed)
             except ConnectionError as e:
                 # The MCU was stopped or restarted while a value was sent
                 print(f"[server] connection lost: {e}")
+            finally:
+                # Without the MCU nobody controls the heaters, they would heat without a limit
+                if is_mcu:
+                    with self.lock:
+                        for component in self.hardware_components:
+                            component.mcu_disconnected()
 
     def run(self) -> None:
         if os.path.exists(self.socket_path):
