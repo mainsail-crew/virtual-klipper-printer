@@ -61,6 +61,14 @@ To build an older version, turn the patch off with the build argument
 KLIPPER_STALL_TOLERANCE=false
 ```
 
+If you created your `docker-compose.override.yml` before this option existed, the
+setting has no effect. Copy `docker-compose.build.yml` again, or add this line
+under `args`:
+
+```
+KLIPPER_STALL_TOLERANCE: ${KLIPPER_STALL_TOLERANCE:-true}
+```
+
 Without the patch, the Linux MCU can shut down with "Stepper too far in past"
 when the host is busy.
 
