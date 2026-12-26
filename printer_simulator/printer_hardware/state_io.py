@@ -7,7 +7,9 @@ from typing import Any, cast
 from .axis import Axis
 from .pin_handler import PinHandler
 
-STATE_FILE_PATH = "/home/printer/printer_data/printer_state.json"
+# Not in printer_data: that is a folder of the host, and a failed write there (disk full, missing
+# permissions) would stop the simulator and with it the MCU and a running print.
+STATE_FILE_PATH = "/tmp/printer_state.json"
 
 
 def _axis_key(axis_name: str) -> str:
@@ -56,6 +58,4 @@ def read_state(path: str) -> dict[str, Any] | None:
         with open(path, encoding="utf-8") as state_file:
             return cast(dict[str, Any], json.load(state_file))
     except FileNotFoundError:
-        return None
-    except json.JSONDecodeError:
-        return None
+        return None  # the simulator has not written it yet

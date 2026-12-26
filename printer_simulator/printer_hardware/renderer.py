@@ -1,3 +1,5 @@
+import os
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -13,6 +15,7 @@ class PrinterRenderer:
         width: int,
         height: int,
         image_output_path: str,
+        image_temp_path: str,
         x_axis: Axis,
         y_axis: Axis,
         z_axis: Axis,
@@ -20,6 +23,7 @@ class PrinterRenderer:
         self.width = width
         self.height = height
         self.image_output_path = image_output_path
+        self.image_temp_path = image_temp_path
         self.x_axis = x_axis
         self.y_axis = y_axis
         self.z_axis = z_axis
@@ -74,5 +78,7 @@ class PrinterRenderer:
         ax.set_ylim(frame_min[1], frame_max[1])
         ax.set_zlim(frame_min[2], frame_max[2])
         plt.tight_layout()
-        plt.savefig(self.image_output_path)
+        # Replace the image atomically, mjpg_streamer may read it at any time
+        plt.savefig(self.image_temp_path)
         plt.close(fig)
+        os.replace(self.image_temp_path, self.image_output_path)
