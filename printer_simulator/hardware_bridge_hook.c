@@ -1,13 +1,15 @@
-// fake_hardware_bridge.c
+// hardware_bridge_hook.c
 //
-// Compile: gcc -shared -fPIC -o fake_hardware_bridge.so fake_hardware_bridge.c -ldl
-// Usage:   LD_PRELOAD=./fake_hardware_bridge.so ./klipper.elf
+// Compile: make
+// Usage:   FAKE_HARDWARE_SOCKET=/tmp/printer_hook.sock LD_PRELOAD=./hardware_bridge_hook.so klipper.elf
 //
-// Opens a Socket in FAKE_HARDWARE_SOCKET and listens for requests to simulate ADC and GPIO.
-// default GPIO Value is 0, default ADC value is 0 (12-bit: 0-4095). Requests are simple text commands:
-//   GET analogN          → N=0..7 for ADC, Response is ADC value (0-4095)
-//   GET chipN_gpioM     → N=Chip-Number, M=Pin-Number, Response is 0 or 1
-//   SET chipN_gpioM V   → N=Chip-Number, M=Pin-Number, V=0 or 1, sets the GPIO value
+// Replaces the GPIO and ADC devices of the Linux MCU with printer_simulator. The hook connects to
+// the unix socket FAKE_HARDWARE_SOCKET, the server side is printer_hardware/server.py. Every
+// message is one line of text:
+//   SETQ key value   hook -> simulator: a pin was written, not answered
+//   SUB key          hook -> simulator: subscribe to an input
+//   VAL key value    simulator -> hook: value of a subscribed input, sent at once and on changes
+// Keys are analogN for ADC channels (values 0-4095) and chipN_gpioM for GPIO pins (values 0 or 1).
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <string.h>
@@ -90,8 +92,9 @@ static void free_fake_fd(int fd) {
     if (f) f->type = FD_NONE;
 }
 
+// Close on exec: the MCU restarts itself with execv() on FIRMWARE_RESTART.
 static int make_dummy_fd(void) {
-    return real_open("/dev/null", O_RDONLY);
+    return real_open("/dev/null", O_RDONLY | O_CLOEXEC);
 }
 
 
@@ -106,11 +109,6 @@ static int hw_debug(void) {
     return dbg;
 }
 
-// Pin the MCU process in memory. "klipper.elf -r" would do this itself (mlockall together with
-// SCHED_FIFO), but it exits on EPERM as user "printer", so scripts/start_mcu.sh only sets the
-// priority with chrt. Without mlockall, pages of the idle MCU can be swapped out or reclaimed;
-// the page fault on the next step then stalls the MCU for milliseconds and it shuts down with
-// "Stepper too far in past". Needs a large enough memlock limit (docker-compose.yml: ulimits).
 // Every hook call runs inside the MCU's timer loop. A call that takes a millisecond delays the
 // next step; report such outliers so a stall can be told apart from one outside the hook.
 #define SLOW_CALL_MS 1.0
@@ -126,6 +124,11 @@ static void hw_report_slow(const char *what, const char *key, double start_ms) {
         fprintf(stderr, "[fake_hw] slow %s %s: %.2f ms\n", what, key, ms);
 }
 
+// Pin the MCU process in memory. "klipper.elf -r" would do this itself (mlockall together with
+// SCHED_FIFO), but it exits on EPERM as user "printer", so scripts/start_mcu.sh only sets the
+// priority with chrt. Without mlockall, pages of the idle MCU can be swapped out or reclaimed;
+// the page fault on the next step then stalls the MCU for milliseconds and it shuts down with
+// "Stepper too far in past". Needs a large enough memlock limit (docker-compose.yml: ulimits).
 __attribute__((constructor))
 static void hw_lock_memory(void) {
     if (mlockall(MCL_CURRENT | MCL_FUTURE) == 0) {
@@ -139,13 +142,22 @@ static void hw_lock_memory(void) {
 // Persistent connection to the Python server: one socket for all requests instead of one
 // connection (and one Python thread) per GPIO toggle, which was too slow for step pulses.
 static int hw_sock = -1;
-static void hw_reset_connection(void);
+
+// Stop the MCU process when the simulator is out of sync. A restarted simulator has lost all
+// positions, directions and heater states, and a dropped write can't be repeated. Klipper reports
+// the lost MCU, supervisor starts a new one, and the axes have to be homed again.
+__attribute__((noreturn))
+static void hw_die(const char *reason) {
+    fprintf(stderr, "[fake_hw] %s: stopping the MCU, use FIRMWARE_RESTART and home again\n", reason);
+    _exit(1);
+}
 
 static int hw_connect(void) {
     if (hw_sock >= 0) return hw_sock;
     const char *socket_path = getenv(SOCKET_PATH_ENV);
     if (!socket_path) return -1;
-    int sock = socket(AF_UNIX, SOCK_STREAM, 0);
+    // Close on exec, otherwise the server keeps serving the old connection after a FIRMWARE_RESTART
+    int sock = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (sock < 0) return -1;
     struct sockaddr_un addr = {0};
     addr.sun_family = AF_UNIX;
@@ -175,21 +187,22 @@ static void hw_flush(void) {
         ssize_t n = send(sock, hw_wbuf + off, hw_wlen - off, MSG_NOSIGNAL | MSG_DONTWAIT);
         if (n > 0) { off += (size_t)n; continue; }
         if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) break;
-        hw_reset_connection();
-        return;
+        hw_die("simulator connection lost");
     }
     memmove(hw_wbuf, hw_wbuf + off, hw_wlen - off);
     hw_wlen -= off;
 }
 
-static int hw_send(const char *msg) {
+static void hw_send(const char *msg) {
     size_t len = strlen(msg);
     if (hw_wlen + len > sizeof(hw_wbuf)) hw_flush();
-    if (hw_wlen + len > sizeof(hw_wbuf)) return -1;  // simulator far behind: drop the message
+    if (hw_wlen + len > sizeof(hw_wbuf)) {
+        // Simulator far behind or not running
+        hw_die("send queue full");
+    }
     memcpy(hw_wbuf + hw_wlen, msg, len);
     hw_wlen += len;
     hw_flush();
-    return hw_sock;
 }
 
 // Input values (endstops, ADC, sensors) are cached in the hook. The first read of a key
@@ -217,14 +230,6 @@ static void cache_store(const char *key, int value) {
     hw_cache[i].value = value;
 }
 
-static void hw_reset_connection(void) {
-    if (hw_sock >= 0) close(hw_sock);
-    hw_sock = -1;
-    hw_rlen = 0;
-    hw_wlen = 0;
-    hw_cache_len = 0;  // resubscribe after a reconnect
-}
-
 // Read whatever the server has pushed and update the cache. With wait_ms > 0 block up to that
 // long for the first data (only used for the initial subscription of a key).
 static void hw_poll(int wait_ms) {
@@ -240,8 +245,9 @@ static void hw_poll(int wait_ms) {
         }
         if (hw_rlen >= sizeof(hw_rbuf) - 1) hw_rlen = 0;  // overlong garbage, drop it
         ssize_t r = recv(sock, hw_rbuf + hw_rlen, sizeof(hw_rbuf) - 1 - hw_rlen, flags);
-        if (r == 0) { hw_reset_connection(); return; }
-        if (r < 0) return;  // nothing (more) to read right now
+        if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR))
+            return;  // nothing (more) to read right now
+        if (r <= 0) hw_die("simulator connection lost");
         hw_rlen += (size_t)r;
         size_t start = 0;
         for (size_t i = 0; i < hw_rlen; i++) {
@@ -258,19 +264,22 @@ static void hw_poll(int wait_ms) {
     }
 }
 
-static int read_value(const char *key, int fallback) {
+static int read_value(const char *key) {
     hw_poll(0);
     int i = cache_find(key);
     if (i >= 0) return hw_cache[i].value;
-    // first read of this key: subscribe and wait for the initial value (only at startup)
+    // First read of this key: subscribe and wait for the initial value. This may block, so it is
+    // done when Klipper sets up the pin (see open() and ioctl()) and not in the timer loop.
     char request[64];
     snprintf(request, sizeof(request), "SUB %s\n", key);
-    if (hw_send(request) < 0) return fallback;
-    for (int attempt = 0; attempt < 20 && (i = cache_find(key)) < 0; attempt++) {
+    hw_send(request);
+    for (int attempt = 0; attempt < 20 && i < 0; attempt++) {
         hw_flush();
         hw_poll(SOCKET_TIMEOUT_MS);
+        i = cache_find(key);
     }
-    return i >= 0 ? hw_cache[i].value : fallback;
+    if (i < 0) hw_die("no answer from the simulator");
+    return hw_cache[i].value;
 }
 
 static void write_value(const char *key, int value) {
@@ -308,6 +317,9 @@ int open(const char *path, int flags, ...) {
         FakeFd *f = alloc_fake_fd(fd, FD_ADC);
         if (!f) { real_close(fd); errno = ENOMEM; return -1; }
         f->channel = channel;
+        char key[32];
+        snprintf(key, sizeof(key), "analog%d", channel);
+        read_value(key);  // subscribe now, later reads must not block
         if (hw_debug()) fprintf(stderr, "[fake_hw] open ADC channel %d -> fd %d\n", channel, fd);
         return fd;
     }
@@ -363,7 +375,7 @@ ssize_t pread(int fd, void *buf, size_t count, off_t offset) {
         char key[32];
         snprintf(key, sizeof(key), "analog%d", f->channel);
         double t0 = hw_now_ms();
-        int value = read_value(key, 0); // Default 0 für 12-bit ADC
+        int value = read_value(key);
         hw_report_slow("pread", key, t0);
 
         char tmp[32];
@@ -425,6 +437,21 @@ int ioctl(int fd, unsigned long request, ...) {
         req->fd = line_fd;
         if (hw_debug()) fprintf(stderr, "[fake_hw] ioctl GET_LINEHANDLE lines=%d -> fd %d\n",
                 req->lines, line_fd);
+        // Klipper sets the initial level of an output only here, not with a separate write
+        if (req->flags & GPIOHANDLE_REQUEST_OUTPUT) {
+            for (int i = 0; i < lf->num_lines && i < GPIOHANDLES_MAX; i++) {
+                char key[32];
+                snprintf(key, sizeof(key), "chip%d_gpio%d", lf->chip, lf->line_offsets[i]);
+                write_value(key, req->default_values[i]);
+            }
+        } else {
+            // Subscribe to inputs now, later reads must not block
+            for (int i = 0; i < lf->num_lines && i < GPIOHANDLES_MAX; i++) {
+                char key[32];
+                snprintf(key, sizeof(key), "chip%d_gpio%d", lf->chip, lf->line_offsets[i]);
+                read_value(key);
+            }
+        }
         return 0;
     }
 
@@ -436,7 +463,7 @@ int ioctl(int fd, unsigned long request, ...) {
             char key[32];
             snprintf(key, sizeof(key), "chip%d_gpio%d", f->chip, f->line_offsets[i]);
             double t0 = hw_now_ms();
-            data->values[i] = read_value(key, 0) ? 1 : 0;
+            data->values[i] = read_value(key) ? 1 : 0;
             hw_report_slow("GET", key, t0);
             if (hw_debug()) fprintf(stderr, "[fake_hw] ioctl GET %s = %d\n", key, data->values[i]);
         }
