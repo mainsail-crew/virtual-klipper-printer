@@ -1,4 +1,9 @@
-Let the Linux MCU recover from host stalls: up to 500 ms during a move, up to 2 s otherwise.
+Let the Linux MCU recover from host stalls.
+
+Stalls it recovers from: less than 100 ms while homing, about 200 ms during other moves, about
+300 ms with a heater on, and almost 2 s when idle with the heaters off. Longer stalls can still
+end in "Timer too close": Klipper sends commands only this far ahead, so the next one arrives
+too late. This patch does not change that check.
 
 stepper.c: raise the "Stepper too far in past" limit from 1 ms to 500 ms.
 timer.c: raise the "Rescheduled timer in the past" limit from 100 ms to 2 s.
