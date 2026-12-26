@@ -166,7 +166,6 @@ The `printer_simulator` subproject includes:
 
 - `ruff` for linting and formatting
 - `mypy` for static type checks
-- `pre-commit` for local git hooks
 
 ### Setup
 
@@ -176,8 +175,6 @@ python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
 pip install -r requirements-dev.txt
-cd ..
-pre-commit install
 ```
 
 ### Manual checks
