@@ -34,13 +34,8 @@ RUN git clone --depth 1 ${KLIPPER_REPO} /home/printer/klipper \
 
 ## Linux MCU
 COPY config/linux.config /home/printer/klipper/.config
-# The simulator runs on ordinary hosts (laptops, containers, VMs) where the MCU process can be
-# held up for tens of milliseconds. The stock Linux MCU shuts down with "Stepper too far in
-# past" after a 1 ms delay; the patch widens the timing checks, see config/klipper-stall-tolerance.patch.
-# It is only applied for the Linux MCU and reverted before the AVR build.
-# KLIPPER_STALL_TOLERANCE=false builds the stock Linux MCU, for Klipper versions older than v0.14.0.
-# --assume-unchanged keeps "-dirty-<date>-<host>" out of the firmware version. Otherwise Klipper's
-# protocol errors would always list this MCU as outdated.
+# Patch the Linux MCU to tolerate short host delays, "false" builds it unpatched (Klipper < v0.14.0).
+# --assume-unchanged keeps "-dirty" out of the firmware version, so it matches the host version.
 ARG KLIPPER_STALL_TOLERANCE=true
 COPY config/klipper-stall-tolerance.patch /home/printer/klipper/
 RUN cd /home/printer/klipper \
