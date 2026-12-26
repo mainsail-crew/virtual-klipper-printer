@@ -1,3 +1,4 @@
-# Force bash scripts to always have LF line endings
+# Force bash scripts and patches to always have LF line endings
 
-*.sh eol=LF
+*.sh text eol=lf
+*.patch text eol=lf

@@ -34,13 +34,25 @@ RUN git clone --depth 1 ${KLIPPER_REPO} /home/printer/klipper \
 
 ## Linux MCU
 COPY config/linux.config /home/printer/klipper/.config
+# Patch the Linux MCU to tolerate short host delays, "false" builds it unpatched (Klipper < v0.14.0).
+# --assume-unchanged keeps "-dirty" out of the firmware version, so it matches the host version.
+ARG KLIPPER_STALL_TOLERANCE=true
+COPY config/klipper-stall-tolerance.patch /home/printer/klipper/
 RUN cd /home/printer/klipper \
+    && case "${KLIPPER_STALL_TOLERANCE}" in \
+        true) git apply klipper-stall-tolerance.patch \
+            && git update-index --assume-unchanged src/linux/timer.c src/stepper.c ;; \
+        false) ;; \
+        *) echo "Unknown KLIPPER_STALL_TOLERANCE '${KLIPPER_STALL_TOLERANCE}', use 'true' or 'false'" >&2; exit 1 ;; \
+    esac \
     && make olddefconfig \
     && make \
     && mkdir -p /home/printer/klipper_out \
     && cp out/klipper.elf /home/printer/klipper_out \
     && cp out/klipper.dict /home/printer/klipper_out \
-    && rm -f .config \
+    && git update-index --no-assume-unchanged src/linux/timer.c src/stepper.c \
+    && git checkout -- src \
+    && rm -f .config klipper-stall-tolerance.patch \
     && make clean
 
 ## AVR MCU for simulavr
