@@ -73,9 +73,9 @@ read as 0 on the Linux MCU, and writes to them are ignored:
 | `E1_HEATER` | second extruder heater (`dual_extruder.cfg`) | `gpiochip5/gpio3` | `Extruder(name="extruder1").heater_pin` | `PB7` |
 | `E1_TEMP` | second extruder sensor (`dual_extruder.cfg`) | `analog2` | `Extruder(name="extruder1").sensor_pin` | `PA1` |
 | `TEMP_SENSOR` | `temperature_sensor endstop` (`temp_sensors.cfg`) | `analog3` | `InputPin(name="temp_sensor").pin` (constant 25 °C) | `PA4` |
-| `CHAMBER_FAN` | `temperature_fan chamber_heater` (commented out in `temp_sensors.cfg`) | `gpiochip0/gpio6` | none | `PD2` |
-| `CHAMBER_TEMP` | `temperature_fan chamber_heater` sensor | `analog4` | none | `PA6` |
-| `CHAMBER_TACH` | `temperature_fan chamber_heater` tachometer | `gpiochip0/gpio7` | none | `PD3` |
+| `CHAMBER_FAN` | `temperature_fan chamber` (`temp_sensors.cfg`) | `gpiochip0/gpio6` | `TemperatureFan(name="chamber").fan_pin` | `PD2` |
+| `CHAMBER_TEMP` | `temperature_fan chamber` sensor | `analog4` | `TemperatureFan(name="chamber").sensor_pin` (warmed by the heatbed) | `PA3` |
+| `CHAMBER_TACH` | `temperature_fan chamber` tachometer (commented out) | `gpiochip0/gpio7` | none | `PD3` |
 | `NEOPIXEL` | `neopixel` (`led_neopixel.cfg`) | `gpiochip0/gpio1` | none | `PC0` |
 | `LED_RED` | `led` red | `gpiochip0/gpio2` | none | `PB4` |
 | `LED_GREEN` | `led` green | `gpiochip0/gpio3` | none | `PB5` |
