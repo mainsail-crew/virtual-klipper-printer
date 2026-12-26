@@ -6,6 +6,7 @@ from printer_hardware.pin_handler import PinHandler
 from printer_hardware.server import FakeHardwareServer
 from printer_hardware.single_extruder import Extruder
 from printer_hardware.state_io import STATE_FILE_PATH
+from printer_hardware.temperature_fan import TemperatureFan
 
 axis = [
     Axis(
@@ -43,6 +44,9 @@ axis = [
     ),
 ]
 heatbed = Heatbed(name="heatbed", heater_pin="chip0_gpio0", sensor_pin="analog0")
+chamber = TemperatureFan(
+    name="chamber", fan_pin="chip0_gpio6", sensor_pin="analog4", heatbed=heatbed
+)
 extruder = Extruder(
     name="extruder",
     step_pin="chip4_gpio0",
@@ -72,7 +76,7 @@ io_pins: list[PinHandler] = [
 
 if __name__ == "__main__":
     fake_server = FakeHardwareServer(
-        hardware_components=axis + [heatbed, extruder, extruder1] + io_pins,
+        hardware_components=axis + [heatbed, chamber, extruder, extruder1] + io_pins,
         state_file_path=STATE_FILE_PATH,
     )
     fake_server.run()
