@@ -76,7 +76,7 @@ read as 0 on the Linux MCU, and writes to them are ignored:
 | `CHAMBER_FAN` | `temperature_fan chamber` (`temp_sensors.cfg`) | `gpiochip0/gpio6` | `TemperatureFan(name="chamber").fan_pin` | `PD2` |
 | `CHAMBER_TEMP` | `temperature_fan chamber` sensor | `analog4` | `TemperatureFan(name="chamber").sensor_pin` (warmed by the heatbed) | `PA3` |
 | `CHAMBER_TACH` | `temperature_fan chamber` tachometer (commented out) | `gpiochip0/gpio7` | none | `PD3` |
-| `NEOPIXEL` | `neopixel` (`led_neopixel.cfg`) | `gpiochip0/gpio1` | none | `PC0` |
+| `NEOPIXEL` | `neopixel` (`led_neopixel.cfg`) | `gpiochip0/gpio1` | none (too slow for the protocol, see `led_neopixel.cfg`) | `PC0` |
 | `LED_RED` | `led` red | `gpiochip0/gpio2` | none | `PB4` |
 | `LED_GREEN` | `led` green | `gpiochip0/gpio3` | none | `PB5` |
 | `LED_BLUE` | `led` blue | `gpiochip0/gpio4` | none | `PB6` |
