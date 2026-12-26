@@ -77,6 +77,9 @@ class Extruder(PinHandler):
         else:
             print(f"[{self.name}] unknown pin: {key}")
 
+    def mcu_disconnected(self) -> None:
+        self.set(self.heater_pin, 0)
+
     def get(self, key: str) -> int:
         if key == self.sensor_pin:
             return calc_adc_value(self.thermal_mass.get())

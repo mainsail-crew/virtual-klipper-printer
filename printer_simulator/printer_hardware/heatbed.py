@@ -18,7 +18,7 @@ class Heatbed(PinHandler):
     adc_voltage: 3.3
     control: watermark
     min_temp: 0
-    max_temp: 130
+    max_temp: 120
 
     """
 
@@ -27,7 +27,9 @@ class Heatbed(PinHandler):
         self.heater_pin = heater_pin
         self.sensor_pin = sensor_pin
         self.enabled = False
-        self.thermal_mass = ThermalMass(mass_kg=0.2, heating_power_watts=500)
+        # Heating and cooling balance out just below 120 °C, so the bed can't exceed max_temp.
+        # 100 °C takes about 2:40 min from room temperature.
+        self.thermal_mass = ThermalMass(mass_kg=0.2, heating_power_watts=836)
 
     def get_name(self) -> str:
         return self.name
@@ -46,6 +48,9 @@ class Heatbed(PinHandler):
             self.thermal_mass.set_heater(self.enabled)
         else:
             print(f"[{self.name}] unknown pin: {key}")
+
+    def mcu_disconnected(self) -> None:
+        self.set(self.heater_pin, 0)
 
     def get(self, key: str) -> int:
         if key == self.sensor_pin:
