@@ -2,11 +2,13 @@
 
 die ()
 {
-  echo "$MY_NAME: $1"
+  echo "$MY_NAME: $1" >&2
   exit 1
 }
 
 MY_NAME="${0##*/}"
+LOG_FILE="/home/printer/printer_data/logs/service_control.log"
+QUEUE_FILE="/tmp/service_control.queue"
 
 PARSED_ARGUMENTS="$(getopt -n "$MY_NAME" -o t:p:a --long type:,property:,all,value,no-legend,plain -- "$@")" || exit $?
 
@@ -86,19 +88,44 @@ list-units)
 start | stop | restart)
   # Moonraker waits only 2 s for "systemctl start/stop/restart" and reports an error after
   # that, while restarting the Klipper programs takes longer. Hand the action to supervisor
-  # in the background (detached, output to the supervisord log) and return at once.
+  # in the background (detached, output to LOG_FILE) and return at once. Only the result of
+  # the action itself ends up in the log; an unknown program is reported to the caller.
   for UNIT in "${UNITS[@]}"; do
     if [ "$UNIT" = "klipper" ]; then
       # the MCU programs depend on MCU_TYPE, see /bin/start
       if grep -q "^\[program:simulavr\]" /etc/supervisor/conf.d/mcu.conf 2>/dev/null; then
         PROGRAMS=(simulavr klipper_klippy)
       else
-        PROGRAMS=(printer_simulator webcam_renderer klipper_mcu klipper_klippy)
+        # klipper_mcu first: it exits when the simulator stops, and supervisor would restart it
+        PROGRAMS=(klipper_mcu printer_simulator webcam_renderer klipper_klippy)
       fi
     else
       PROGRAMS=("$UNIT")
     fi
-    setsid sudo /usr/bin/supervisorctl "$COMMAND" "${PROGRAMS[@]}" </dev/null >/dev/null 2>&1 &
+    STATUS="$(sudo /usr/bin/supervisorctl status "${PROGRAMS[@]}")"
+    RC=$?
+    # 0: all running, 3: at least one is stopped, 4: unknown program or supervisord unreachable
+    [ "$RC" -eq 0 ] || [ "$RC" -eq 3 ] || die "cannot $COMMAND '$UNIT': $STATUS"
+    # Actions are queued in the order of the calls and run one after the other, otherwise a "stop"
+    # could overtake a later "start". The caller may be root or printer, so all files are
+    # written as root.
+    sudo bash -c '
+      exec 9>"$1.lock" && flock 9 && echo "${*:2}" >>"$1"
+    ' _ "$QUEUE_FILE" "$COMMAND" "${PROGRAMS[@]}" || die "cannot queue $COMMAND '$UNIT'"
+    setsid sudo bash -c '
+      queue="$1"; log="$2"
+      # The action has to run even if the log is not writable
+      { : >>"$log"; } 2>/dev/null || log=/dev/null
+      exec >>"$log" 2>&1 8>"$queue.worker" 9>"$queue.lock"
+      flock 8  # only one worker at a time, it also runs actions queued in the meantime
+      while flock 9; mapfile -t jobs <"$queue"; : >"$queue"; flock -u 9; [ "${#jobs[@]}" -gt 0 ]; do
+        for job in "${jobs[@]}"; do
+          echo "[$(date "+%F %T")] supervisorctl $job"
+          /usr/bin/supervisorctl $job
+          echo "exit code $?"
+        done
+      done
+    ' _ "$QUEUE_FILE" "$LOG_FILE" </dev/null >/dev/null 2>&1 &
   done
   ;;
 
