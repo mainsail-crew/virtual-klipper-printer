@@ -62,24 +62,24 @@ Reference implementation: [printer_simulator.py](./printer_simulator/printer_sim
 
 ## Optional Example Config Pins
 
-The following aliases appear in optional addon configs. On the Linux MCU they are not
-instantiated by default in `printer_simulator.py`:
+The following aliases appear in optional addon configs. Pins without a simulator component
+read as 0 on the Linux MCU, and writes to them are ignored:
 
-| Alias | Used by | Linux pin | AVR pin |
-|---|---|---|---|
-| `E1_STEP` | second extruder / extruder stepper (`dual_extruder.cfg`, `dual_extruder_stepper.cfg`) | `gpiochip5/gpio0` | `PD3` |
-| `E1_DIR` | second extruder / extruder stepper | `gpiochip5/gpio1` | `PD2` |
-| `E1_ENABLE` | second extruder / extruder stepper | `gpiochip5/gpio2` | `PA3` |
-| `E1_HEATER` | second extruder heater (`dual_extruder.cfg`) | `gpiochip5/gpio3` | `PB7` |
-| `E1_TEMP` | second extruder sensor (`dual_extruder.cfg`) | `analog2` | `PA1` |
-| `TEMP_SENSOR` | `temperature_sensor endstop` (`temp_sensors.cfg`) | `analog3` | `PA4` |
-| `CHAMBER_FAN` | `temperature_fan chamber_heater` (commented out in `temp_sensors.cfg`) | `gpiochip0/gpio6` | `PD2` |
-| `CHAMBER_TEMP` | `temperature_fan chamber_heater` sensor | `analog4` | `PA6` |
-| `CHAMBER_TACH` | `temperature_fan chamber_heater` tachometer | `gpiochip0/gpio7` | `PD3` |
-| `NEOPIXEL` | `neopixel` (`led_neopixel.cfg`) | `gpiochip0/gpio1` | `PC0` |
-| `LED_RED` | `led` red | `gpiochip0/gpio2` | `PB4` |
-| `LED_GREEN` | `led` green | `gpiochip0/gpio3` | `PB5` |
-| `LED_BLUE` | `led` blue | `gpiochip0/gpio4` | `PB6` |
+| Alias | Used by | Linux pin | Simulator component | AVR pin |
+|---|---|---|---|---|
+| `E1_STEP` | second extruder / extruder stepper (`dual_extruder.cfg`, `dual_extruder_stepper.cfg`) | `gpiochip5/gpio0` | `Extruder(name="extruder1").step_pin` | `PD3` |
+| `E1_DIR` | second extruder / extruder stepper | `gpiochip5/gpio1` | `Extruder(name="extruder1").dir_pin` | `PD2` |
+| `E1_ENABLE` | second extruder / extruder stepper | `gpiochip5/gpio2` | `Extruder(name="extruder1").enable_pin` | `PA3` |
+| `E1_HEATER` | second extruder heater (`dual_extruder.cfg`) | `gpiochip5/gpio3` | `Extruder(name="extruder1").heater_pin` | `PB7` |
+| `E1_TEMP` | second extruder sensor (`dual_extruder.cfg`) | `analog2` | `Extruder(name="extruder1").sensor_pin` | `PA1` |
+| `TEMP_SENSOR` | `temperature_sensor endstop` (`temp_sensors.cfg`) | `analog3` | `InputPin(name="temp_sensor").pin` (constant 25 °C) | `PA4` |
+| `CHAMBER_FAN` | `temperature_fan chamber_heater` (commented out in `temp_sensors.cfg`) | `gpiochip0/gpio6` | none | `PD2` |
+| `CHAMBER_TEMP` | `temperature_fan chamber_heater` sensor | `analog4` | none | `PA6` |
+| `CHAMBER_TACH` | `temperature_fan chamber_heater` tachometer | `gpiochip0/gpio7` | none | `PD3` |
+| `NEOPIXEL` | `neopixel` (`led_neopixel.cfg`) | `gpiochip0/gpio1` | none | `PC0` |
+| `LED_RED` | `led` red | `gpiochip0/gpio2` | none | `PB4` |
+| `LED_GREEN` | `led` green | `gpiochip0/gpio3` | none | `PB5` |
+| `LED_BLUE` | `led` blue | `gpiochip0/gpio4` | none | `PB6` |
 
 ## Notes
 
